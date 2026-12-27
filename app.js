@@ -4,7 +4,7 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fresh = () => ({
   v: 1, ready: false,
-  set: { wake: '06:45', sleep: 7, wind: 75, weekly: 3, goal: null, cleared: false },
+  set: { wake: '06:45', sleep: 7, wind: 75, weekly: 3, goal: null, cleared: false, theme: 'light', big: false },
   weights: [], sessions: [], swaps: {}, noEq: {}, pref: {}, active: null
 });
 
@@ -48,7 +48,7 @@ function minutesLeft(now = new Date()) {
 const lifts = () => S.sessions.filter(s => s.type !== 'W');
 function nextType() {
   const l = lifts();
-  return l.length ? { A: 'B', B: 'C', C: 'A' }[l[l.length - 1].type] : 'A';
+  return (l.length && NEXT[l[l.length - 1].type]) || 'P';
 }
 function weekCount() {
   const w = weekStart(today());
@@ -133,7 +133,13 @@ function bodyMap(ms) {
   return `<svg class="body" viewBox="0 0 210 192" role="img" aria-label="자극 부위">${view('f', 0)}${view('b', 110)}</svg>`;
 }
 
+function look() {
+  const dark = S.set.theme === 'dark' || (S.set.theme === 'auto' && matchMedia('(prefers-color-scheme:dark)').matches), r = document.documentElement;
+  r.dataset.theme = dark ? 'dark' : 'light'; r.toggleAttribute('data-big', !!S.set.big);
+  $('meta[name=theme-color]').content = dark ? '#0f1316' : '#f1f4f7';
+}
 function render() {
+  look();
   const inWork = S.active && tab === 'work';
   $('#nav').hidden = !S.ready || inWork || !!chk;
   let h;
@@ -170,26 +176,25 @@ function vHome() {
   const last = S.sessions[S.sessions.length - 1];
   const musc = [...new Set(p.ex.map(id => resolve(id)).filter(Boolean).flatMap(id => EX[id].m))];
   const rest = last && last.d === ymd() ? '오늘 운동을 마쳤습니다. 푹 쉬세요.'
-    : c >= W ? '이번 주 목표를 채웠습니다. 쉬거나 가볍게 걸어도 충분합니다.'
-    : g === 1 ? '어제 운동했습니다. 하루 쉬는 편이 좋지만, 이번 주 시간이 없다면 해도 됩니다.' : '';
-  if (S.active) return `<h1>운동이 진행 중입니다</h1><div class="card"><p>${PLANS[S.active.type].n}</p>
+    : c >= W ? '이번 주 목표를 채웠습니다. 쉬어도 좋습니다.'
+    : g === 1 ? '어제 운동했으니 하루 쉬면 더 좋습니다.' : '';
+  if (S.active) return `<h1>운동이 진행 중입니다</h1><div class="card"><p class="big">${NAMES[S.active.type]}</p>
     <button class="pri" data-a="resume">이어서 하기</button></div>`;
-  return `<header class="top"><p class="mut">${new Date().toLocaleDateString('ko-KR', { month: 'long', day: 'numeric', weekday: 'long' })}</p><h1>오늘 운동</h1></header>
-  <section class="card"><div class="between"><b>이번 주</b><span>${c} / ${W}회</span></div>
-    <div class="dots" aria-hidden="true">${Array.from({ length: Math.max(W, c) }, (_, i) => `<i class="${i < c ? 'on' : ''}"></i>`).join('')}</div>
-    ${rest ? `<p class="mut">${rest}</p>` : ''}</section>
-  <section class="card"><p class="mut">다음 차례</p><h2>${p.n}</h2><p>${p.f}</p>${bodyMap(musc)}
-    <p class="mut">${left > 0 && left < 240 ? `수면 시간을 지키려면 <b>${hm(finishBy())}</b>까지 마치세요. 지금부터 ${left}분 남았습니다.` : left === 0 ? '지금 운동하면 수면 시간이 부족해집니다. 오늘은 쉬는 것을 권합니다.' : `평일에는 ${hm(finishBy())}까지 마치는 것이 좋습니다.`}</p>
-    <button class="pri" data-a="check">헬스장 도착, 시작하기</button></section>
-  <section class="card"><b>연장 근무로 헬스장에 못 가나요?</b><p class="mut">10분 이상 걷고 기록하세요. 근력 운동 순서는 그대로 유지됩니다.</p>
-    <button data-a="walk">걷기 기록하기</button></section>`;
+  const time = left === 0 ? '<b>지금은 늦었습니다.</b> 잠을 위해 오늘은 쉬세요.'
+    : left < 240 ? `<b>${hm(finishBy())}까지</b> 마치세요. ${left}분 남았습니다.` : `<b>${hm(finishBy())}까지</b> 마치면 잠이 충분합니다.`;
+  return `<p class="mut">${new Date().toLocaleDateString('ko-KR', { month: 'long', day: 'numeric', weekday: 'long' })}</p>
+  <section class="card"><p class="mut">오늘 할 부위</p><p class="big">${p.n}</p><p class="mut">${p.f}</p>${bodyMap(musc)}
+    <p class="time">${time}</p><button class="pri" data-a="check">운동 시작하기</button></section>
+  <section class="card"><div class="between"><h2>이번 주</h2><b>${c} / ${W}회</b></div>
+    <div class="dots" aria-hidden="true">${Array.from({ length: Math.max(W, c) }, (_, i) => `<i class="${i < c ? 'on' : ''}"></i>`).join('')}</div>${rest ? `<p>${rest}</p>` : ''}</section>
+  <section class="card"><h2>헬스장에 못 가는 날</h2><p class="mut">10분만 걸어도 좋습니다.</p><button class="wide" data-a="walk">걷기 기록하기</button></section>`;
 }
 
 /* ---------- 시작 전 체크 ---------- */
 function openCheck() {
   const l = minutesLeft();
   const fit = [90, 60, 45, 30].find(x => x <= l) || 30;
-  chk = { mins: l >= 240 ? 60 : fit, back: 0, leg: false, red: false, tired: false };
+  chk = { type: nextType(), mins: l >= 240 ? 60 : fit, back: 0, leg: false, red: false, tired: false };
   render(); scrollTo(0, 0);
 }
 function mode() {
@@ -198,64 +203,69 @@ function mode() {
   if (chk.back >= 4 || chk.tired || !S.set.cleared) return 'light';
   return 'ok';
 }
+// 허리 통증 단계. 저장은 0~10 숫자로 한다
+const PAIN = [[0, '없음'], [2, '약간'], [5, '중간'], [8, '심함']];
+const painLv = n => n >= 7 ? 3 : n >= 4 ? 2 : n >= 1 ? 1 : 0;
+const painTx = n => PAIN[painLv(n)][1];
 function vCheck() {
   const m = mode(), left = minutesLeft(), over = left < 240 && chk.mins > left;
-  let out;
-  if (m === 'red') out = `<div class="card bad"><h2>⛔ 지금 바로 응급실로 가세요</h2><p>신경이 심하게 눌리는 응급 상황(마미증후군)일 수 있습니다. 운동하지 말고, 119에 연락하거나 응급실로 가세요.</p></div>`;
-  else if (m === 'stop') out = `<div class="card warn"><h2>⚠️ 오늘은 근력 운동을 쉬세요</h2><p>통증이 심하거나 다리 증상이 새로 생겼거나 심해졌다면 진료를 먼저 받으세요. 다리 힘이 빠지거나 증상이 빠르게 나빠지면 미루지 말고 바로 진료받으세요.</p></div>`;
+  let out, foot = '';
+  if (m === 'red') out = `<div class="card bad"><h2>⛔ 지금 바로 응급실로 가세요</h2><p>신경이 심하게 눌리는 응급 상황일 수 있습니다. 운동하지 말고 119에 연락하거나 응급실로 가세요.</p></div>`;
+  else if (m === 'stop') out = `<div class="card warn"><h2>⚠️ 오늘은 근력 운동을 쉬세요</h2><p>먼저 진료를 받으세요. 다리 힘이 빠지거나 증상이 빠르게 나빠지면 미루지 마세요.</p></div>`;
   else {
-    const t = nextType(), p = makePlan(t, chk.mins, m === 'light');
-    out = `<div class="card"><h2>${PLANS[t].n}${m === 'light' ? ' · 가벼운 모드' : ''}</h2>
-      ${m === 'light' ? `<p class="mut">세트와 무게를 줄이고, 허리 부담이 큰 운동은 바꿨습니다.${!S.set.cleared ? ' 허리 상태가 괜찮다면 설정에서 해제할 수 있습니다.' : ''}</p>` : ''}
-      <ul class="plan"><li><span>웜업</span><span>${p.warm}분</span></li>${p.items.map(i => `<li><span>${EX[i.id].n}${i.from ? `<br><small>${EX[i.from].n} 대신</small>` : ''}</span><span>${i.n}세트</span></li>`).join('')}
-      ${p.cardio ? `<li><span>걷기 또는 달리기</span><span>${p.cardio}분</span></li>` : ''}</ul>
-      <button class="link wide" data-a="eq">헬스장에 없는 기구가 있나요?</button><button class="pri" data-a="start">운동 시작</button></div>`;
+    const t = chk.type, p = makePlan(t, chk.mins, m === 'light');
+    out = `<section class="card"><h2>오늘 할 운동</h2>
+      ${m === 'light' ? `<p class="note"><b>가벼운 모드</b>세트와 무게를 줄이고, 허리 부담이 큰 운동은 바꿨습니다.${!S.set.cleared ? ' 허리 상태가 괜찮다면 설정에서 해제하세요.' : ''}</p>` : ''}
+      <p class="mut">운동을 누르면 동작을 볼 수 있습니다.</p>
+      <ul class="plan"><li><div>웜업<span class="n">${p.warm}분</span></div></li>${p.items.map(i => `<li><button class="how" data-a="info" data-v="${i.id}"><span>${EX[i.id].n}${i.from ? `<small class="for">${EX[i.from].n} 대신</small>` : ''}</span><span class="n">${i.n}세트</span></button></li>`).join('')}
+      ${p.cardio ? `<li><div>걷기 또는 달리기<span class="n">${p.cardio}분</span></div></li>` : ''}</ul>
+      <button class="link wide" data-a="eq">헬스장에 없는 기구가 있나요?</button></section>`;
+    foot = `<div class="foot"><button class="pri" data-a="start">${PLANS[t].n} 운동 시작</button></div>`;
   }
-  return `<button class="link" data-a="closeCheck">‹ 돌아가기</button><h1>오늘 상태</h1>
-  <section class="card"><b>운동할 수 있는 시간</b><div class="seg">${[30, 45, 60, 90, 120].map(x => `<button data-a="mins" data-v="${x}" aria-pressed="${chk.mins === x}">${x}분</button>`).join('')}</div>
-    ${over ? `<p class="note">⚠️ 이대로 하면 수면 시간이 줄어듭니다. ${left >= 30 ? `${left}분 이내를 권합니다.` : '오늘은 짧게 하거나 쉬세요.'}</p>` : ''}</section>
-  <section class="card"><div class="between"><b>지금 허리 통증</b><span id="bk">${chk.back} / 10</span></div>
-    <input type="range" min="0" max="10" value="${chk.back}" id="back" aria-label="허리 통증 0에서 10">
+  return `<button class="link" data-a="closeCheck">‹ 돌아가기</button><h1>시작 전 확인</h1>
+  <section class="card"><h2>허리 통증</h2><div class="seg">${PAIN.map(([v, l]) => `<button data-a="back" data-v="${v}" aria-pressed="${painLv(chk.back) === painLv(v)}">${l}</button>`).join('')}</div></section>
+  <section class="card"><h2>해당하면 체크하세요</h2>
     <label class="row"><input type="checkbox" data-c="leg" ${chk.leg ? 'checked' : ''}><span>다리 저림이나 힘 빠짐이 새로 생겼거나 심해졌다</span></label>
-    <label class="row"><input type="checkbox" data-c="red" ${chk.red ? 'checked' : ''}><span>회음부·항문 주변 감각이 둔하거나, 소변·대변 조절이 갑자기 어렵거나, 양쪽 다리에 심한 증상이 있다</span></label>
-    <label class="row"><input type="checkbox" data-c="tired" ${chk.tired ? 'checked' : ''}><span>잠이 부족하거나 많이 피곤하다</span></label></section>${out}`;
+    <label class="row"><input type="checkbox" data-c="red" ${chk.red ? 'checked' : ''}><span>회음부·항문 주변 감각이 둔하다, 소변·대변 조절이 어렵다, 또는 양쪽 다리 증상이 심하다</span></label>
+    <label class="row"><input type="checkbox" data-c="tired" ${chk.tired ? 'checked' : ''}><span>많이 피곤하거나 잠이 부족하다</span></label></section>
+  <section class="card"><h2>부위</h2><div class="seg">${Object.keys(PLANS).map(k => `<button data-a="type" data-v="${k}" aria-pressed="${chk.type === k}">${PLANS[k].n}</button>`).join('')}</div></section>
+  <section class="card"><h2>운동 시간 (분)</h2><div class="seg">${[30, 45, 60, 90, 120].map(x => `<button data-a="mins" data-v="${x}" aria-label="${x}분" aria-pressed="${chk.mins === x}">${x}</button>`).join('')}</div>
+    ${over ? `<p class="note"><b>잠이 부족해집니다</b>${left >= 30 ? `${left}분 이내로 하세요.` : '오늘은 짧게 하거나 쉬세요.'}</p>` : ''}</section>${out}${foot}`;
 }
 
 /* ---------- 운동 진행 ---------- */
 function mkItem(i, light) { return { id: i.id, n: i.n, sets: [], pain: false, rir: null, kg: suggest(i.id, light).kg, reps: EX[i.id].r[0] }; }
 function start() {
   const m = mode(); if (m === 'red' || m === 'stop') return;
-  const light = m === 'light', type = nextType(), p = makePlan(type, chk.mins, light);
+  const light = m === 'light', type = chk.type, p = makePlan(type, chk.mins, light);
   S.active = { d: ymd(), t0: Date.now(), type, light, back: chk.back, warm: p.warm, cardio: p.cardio, i: -1, items: p.items.map(i => mkItem(i, light)), rest: null };
   chk = null; save(); wake(); go('work');
 }
 function vWork() {
   const a = S.active, tot = a.items.length + 2, pos = a.i + 2;
-  const head = `<div class="between"><button class="link" data-a="quit">그만하기</button><span class="mut">${pos} / ${tot}</span></div>
-    <div class="bar" aria-hidden="true"><i style="width:${pos / tot * 100}%"></i></div>`;
-  if (a.i < 0) return `${head}<h1>웜업 ${a.warm}분</h1><div class="card"><ul class="ticks">${WARM.map(w => `<li>${w}</li>`).join('')}</ul>
-    <p class="note">허리를 깊게 숙이거나 비트는 스트레칭은 하지 마세요.</p></div>
+  const head = `<div class="prog"><button class="link" data-a="quit">그만하기</button><div class="bar" aria-hidden="true"><i style="width:${pos / tot * 100}%"></i></div><b>${pos}/${tot}</b></div>`;
+  if (a.i < 0) return `${head}<h1>웜업 ${a.warm}분</h1><div class="card"><ol class="ticks">${WARM.map(w => `<li>${w}</li>`).join('')}</ol>
+    <p class="note"><b>허리 보호</b>깊게 숙이거나 비트는 스트레칭은 하지 마세요.</p></div>
     <button class="pri" data-a="next">웜업 완료</button>`;
   if (a.i >= a.items.length) return `${head}<h1>${a.cardio ? `유산소 ${a.cardio}분` : '마무리'}</h1><div class="card">
-    ${a.cardio ? `<ul class="ticks"><li>경사 걷기: 4.5~5.5km/h, 경사 3~8%</li>${a.light ? '' : '<li>또는 편한 속도로 달리기</li>'}<li>짧은 문장으로 대화할 수 있는 강도</li><li>손잡이에 기대거나 허리를 숙이지 않기</li><li>불편하면 경사를 0으로 낮추기</li></ul>` : '<p>천천히 2~3분 걸으며 숨을 고르세요.</p>'}</div>
+    ${a.cardio ? `<ul class="ticks"><li>경사 걷기: 속도 4.5~5.5, 경사 3~8%</li>${a.light ? '' : '<li>또는 편한 속도로 달리기</li>'}<li>짧게 대화할 수 있는 정도로</li><li>손잡이에 기대지 않기</li></ul>` : '<p>2~3분 천천히 걸으며 숨을 고르세요.</p>'}</div>
     <form id="fEnd" class="card"><label>실제로 한 유산소 (분)<input name="c" type="number" inputmode="numeric" min="0" max="300" value="${a.cardio}"></label>
-    <label>운동 후 허리 통증 (0~10)<input name="b" type="number" inputmode="numeric" min="0" max="10" value="${a.back}" required></label>
+    <b>지금 허리 통증</b><div class="seg">${PAIN.map(([v, l]) => `<label><input type="radio" name="b" value="${v}" ${painLv(a.back) === painLv(v) ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>
     <button class="pri">운동 완료</button></form>`;
   const it = a.items[a.i], x = EX[it.id], u = x.sec ? '초' : '회', done = it.sets.length, sg = suggest(it.id, a.light), fin = done >= it.n;
-  return `${head}<h1>${x.n}</h1><p class="mut">${x.mt} · ${x.r[0]}~${x.r[1]}${u} × ${it.n}세트</p>
-  <div class="card">${bodyMap(x.m)}<ul class="ticks">${x.cue.map(c => `<li>${c}</li>`).join('')}</ul><p class="note"><b>허리 보호</b> ${x.back}</p></div>
-  <div class="card"><p class="mut">${sg.why}</p>
-    ${!done && !x.bw ? '<p class="sm">본 세트 전에 ' + (x.heavy ? '빈 바 10회 → 본 무게의 50% 5회 → 75% 3회로 풀어 주세요. 데드리프트는 가벼운 원판이나 받침으로 바 높이를 맞추세요.' : '절반 정도 무게로 10회 가볍게 풀어 주세요.') + '</p>' : ''}
-    <ol class="sets">${it.sets.map((s, i) => `<li><span>${i + 1}세트</span><b>${x.bw ? '' : s.kg + 'kg × '}${s.reps}${u}</b><button class="link" data-a="undo" data-v="${i}" aria-label="${i + 1}세트 삭제">삭제</button></li>`).join('')}</ol>
-    ${fin ? `<b>마지막 세트에서 몇 ${u} 더 할 수 있었나요?</b><div class="seg">${[[0, '한계'], [2, '1~3' + u], [4, '4' + u + ' 이상']].map(([v, l]) => `<button data-a="rir" data-v="${v}" aria-pressed="${it.rir === v}">${l}</button>`).join('')}</div>
-      <button class="pri" data-a="next">다음으로</button>`
-    : `<b>${done + 1}세트</b><div class="inp">${x.bw ? '' : step('kg', '무게 (kg)', it.kg === null ? '' : it.kg)}${step('reps', x.sec ? '시간 (초)' : '횟수', it.reps)}</div>
-      <button class="pri" data-a="done">세트 완료</button>`}</div>
+  return `${head}<h1>${x.n}</h1><p class="mut">${x.mt}</p>${figure(it.id)}<p>${INFO[it.id]}</p>
+  <div class="card"><div class="between"><h2>${fin ? '세트를 모두 마쳤습니다' : `${done + 1}세트 <small>/ ${it.n}세트</small>`}</h2>${fin ? '' : `<b>목표 ${x.r[0]}~${x.r[1]}${u}</b>`}</div>
+    ${done ? `<ol class="sets">${it.sets.map((z, i) => `<li><span class="mut">${i + 1}세트</span><b>${x.bw ? '' : z.kg + 'kg × '}${z.reps}${u}</b><button class="link" data-a="undo" data-v="${i}" aria-label="${i + 1}세트 삭제">삭제</button></li>`).join('')}</ol>` : `<p class="mut">${sg.why}</p>`}
+    ${fin ? `<b>몇 ${u} 더 할 수 있었나요?</b><div class="seg">${[[0, '한계'], [2, '1~3' + u], [4, '4' + u + ' 이상']].map(([v, l]) => `<button data-a="rir" data-v="${v}" aria-pressed="${it.rir === v}">${l}</button>`).join('')}</div>
+      <button class="pri" data-a="next">다음 운동으로</button>`
+    : `<div class="inp${x.bw ? ' one' : ''}">${x.bw ? '' : step('kg', '무게 (kg)', it.kg === null ? '' : it.kg)}${step('reps', x.sec ? '시간 (초)' : '횟수', it.reps)}</div>
+      <button class="pri" data-a="done">세트 완료</button>`}
+    ${!done && !x.bw ? `<p class="mut sm"><b>준비 세트</b> ${x.heavy ? '빈 바 10회 → 본 무게의 50% 5회 → 75% 3회. 데드리프트는 받침으로 바 높이를 맞추세요.' : '본 무게의 절반으로 10회'}</p>` : ''}</div>
   <div class="two"><button data-a="hurt">허리가 불편해요</button><button data-a="busy">다른 운동으로</button></div>
+  <div class="card"><h2>자세</h2><ol class="ticks">${x.cue.map(c => `<li>${c}</li>`).join('')}</ol><p class="note"><b>허리 보호</b>${x.back}</p><details><summary>자극 부위 자세히 보기</summary>${bodyMap(x.m)}</details></div>
   ${fin ? '' : '<button class="link wide" data-a="next">이 운동 건너뛰기</button>'}`;
 }
-const step = (k, l, v) => `<div><label for="i_${k}">${l}</label><div class="stp"><button data-a="stp" data-k="${k}" data-v="-1" aria-label="${l} 줄이기">−</button>
-  <input id="i_${k}" type="number" inputmode="decimal" step="any" min="0" value="${v}"><button data-a="stp" data-k="${k}" data-v="1" aria-label="${l} 늘리기">+</button></div></div>`;
+const step = (k, l, v) => `<div><label for="i_${k}">${l}</label><input id="i_${k}" type="number" inputmode="decimal" step="any" min="0" value="${v}"><div class="stp"><button data-a="stp" data-k="${k}" data-v="-1" aria-label="${l} 줄이기">−</button><button data-a="stp" data-k="${k}" data-v="1" aria-label="${l} 늘리기">+</button></div></div>`;
 
 const cur = () => S.active && S.active.items[S.active.i];
 function finish(cardio, after) {
@@ -263,7 +273,7 @@ function finish(cardio, after) {
   const any = ex.some(e => e.sets.length);
   if (any || cardio > 0) S.sessions.push({ d: a.d, type: any ? a.type : 'W', min: Math.max(1, Math.round((Date.now() - a.t0) / 6e4)), light: a.light, back: a.back, after, cardio, ex });
   S.active = null; save(); hideRest(); unwake(); go('home');
-  const worse = after !== null && after - a.back >= 2;
+  const worse = after !== null && painLv(after) > painLv(a.back);
   if (worse) { modal = `<h2>허리 통증이 늘었습니다</h2><p>다음 운동 전에는 통증이 평소 수준으로 돌아왔는지 확인하세요. 하루가 지나도 심하거나 다리로 뻗치면 진료를 받으세요.</p><button class="pri" data-a="close">확인</button>`; render(); }
   else toast(any || cardio > 0 ? '운동을 저장했습니다. 수고하셨습니다!' : '기록 없이 종료했습니다.');
 }
@@ -337,15 +347,14 @@ function chart() {
 }
 function vLog() {
   const a = avg7(today()), tdy = S.weights.find(w => w.d === ymd());
-  const names = { A: '전신 A', B: '전신 B', C: '전신 C', W: '걷기' };
   const rec = S.sessions.map((s, i) => ({ s, i })).slice(-30).reverse();
   return `<h1>기록</h1><section class="card"><b>체중</b><form id="fKg" class="inline"><input name="kg" type="number" inputmode="decimal" step="0.1" min="30" max="300" placeholder="오늘 체중" aria-label="오늘 체중 kg" value="${tdy ? tdy.kg : ''}" required><button>저장</button></form>
     ${a ? `<p>최근 7일 평균 <b>${a.toFixed(1)}kg</b>${S.set.goal ? ` · 목표까지 ${Math.max(0, a - S.set.goal).toFixed(1)}kg` : ''}</p>` : ''}${chart()}<p class="mut">${pace().t}</p>
     <p class="mut sm">아침에 화장실을 다녀온 뒤 재면 가장 정확합니다.</p>
     ${S.weights.length ? `<details><summary>체중 기록 표</summary><table>${S.weights.slice(-30).reverse().map(w => `<tr><td>${short(w.d)}</td><td>${w.kg}kg</td></tr>`).join('')}</table></details>` : ''}</section>
-  <h2>운동</h2>${rec.length ? rec.map(({ s, i }) => `<details class="card"><summary>${short(s.d)} · ${names[s.type]}${s.light ? ' (가볍게)' : ''}<span class="mut"> ${s.type === 'W' ? s.cardio : s.min}분</span></summary>
+  <h2>운동</h2>${rec.length ? rec.map(({ s, i }) => `<details class="card"><summary>${short(s.d)} · ${NAMES[s.type]}${s.light ? ' (가볍게)' : ''}<span class="mut"> ${s.type === 'W' ? s.cardio : s.min}분</span></summary>
     ${(s.ex || []).map(e => `<p>${EX[e.id] ? EX[e.id].n : esc(e.id)}${e.pain ? ' · 불편함' : ''}<br><span class="mut">${e.sets.map(z => (z.kg !== null ? z.kg + 'kg×' : '') + z.reps).join(', ') || '기록 없음'}</span></p>`).join('')}
-    ${s.type !== 'W' ? `<p class="mut">유산소 ${s.cardio}분 · 허리 통증 ${s.back}${s.after !== null ? ' → ' + s.after : ''}</p>` : ''}
+    ${s.type !== 'W' ? `<p class="mut">유산소 ${s.cardio}분 · 허리 통증 ${painTx(s.back)}${s.after !== null ? ' → ' + painTx(s.after) : ''}</p>` : ''}
     <button class="link" data-a="delS" data-v="${i}">이 기록 삭제</button></details>`).join('') : '<p class="mut">아직 운동 기록이 없습니다.</p>'}`;
 }
 
@@ -353,7 +362,8 @@ function vLog() {
 function vSet() {
   const s = S.set, lw = S.weights[S.weights.length - 1], sw = Object.keys(S.swaps).filter(k => EX[k]);
   const ref = s.goal || (lw && lw.kg);
-  return `<h1>설정</h1><form id="fSet" class="card">
+  const seg = (act, now, o) => `<div class="seg">${o.map(([v, l]) => `<button data-a="${act}" data-v="${v}" aria-pressed="${now === v}">${l}</button>`).join('')}</div>`;
+  return `<h1>설정</h1><section class="card"><h2>화면</h2>${seg('theme', s.theme, [['light', '밝게'], ['dark', '어둡게'], ['auto', '자동']])}${seg('size', s.big ? '1' : '0', [['0', '보통 글씨'], ['1', '큰 글씨']])}</section><form id="fSet" class="card">
     <label>평일 기상 시간<input name="wake" type="time" value="${esc(s.wake)}" required></label>
     <label>목표 수면 시간 (시간)<input name="sleep" type="number" inputmode="decimal" step="0.5" min="5" max="10" value="${s.sleep}" required></label>
     <label>운동 후 잠들기까지 (분)<input name="wind" type="number" inputmode="numeric" step="5" min="30" max="180" value="${s.wind}" required></label>
@@ -366,7 +376,7 @@ function vSet() {
   <section class="card"><b>우리 헬스장 기구</b><p class="mut">${Object.keys(S.noEq).length ? '없는 기구: ' + Object.keys(S.noEq).filter(k => EQ[k]).map(k => EQ[k]).join(', ') : '모든 기구가 있는 것으로 설정되어 있습니다.'}</p><button data-a="eq">기구 설정</button></section>
   <section class="card"><b>감량 식사 기준</b>${ref ? `<p>단백질 하루 약 <b>${Math.round(ref * 1.6 / 5) * 5}g</b> (목표 체중 × 1.6g)</p>` : ''}
     <p class="mut">늦게 운동하는 날에는 17시쯤 식사나 간식을 먹고, 운동 후에는 단백질 위주로 가볍게 드세요. 신장 질환이 있다면 단백질 양을 의사와 상의하세요.</p></section>
-  <section class="card"><b>스쿼트·데드리프트 원칙</b><p class="mut">1~3회 더 할 수 있을 때 세트를 끝내고, 1회 최대 무게 측정은 하지 마세요. 허리 통증이 4 이상인 날에는 앱이 다른 운동으로 바꿉니다.</p></section>
+  <section class="card"><b>스쿼트·데드리프트 원칙</b><p class="mut">1~3회 더 할 수 있을 때 세트를 끝내고, 1회 최대 무게 측정은 하지 마세요. 허리 통증이 중간인 날에는 앱이 다른 운동으로 바꿉니다.</p></section>
   <section class="card"><b>백업</b><p class="mut">한 달에 한 번 정도 파일로 저장해 두세요.</p><div class="two"><button data-a="export">내보내기</button><button data-a="import">불러오기</button></div>
     <input id="file" type="file" accept=".json,application/json" hidden></section>`;
 }
@@ -384,6 +394,12 @@ function keepInputs() { // 화면을 다시 그리기 전에 입력값 보존
 }
 const ACT = {
   tab: v => go(v), check: openCheck, closeCheck: () => { chk = null; render(); }, resume: () => { wake(); go('work'); },
+  type: v => { chk.type = v; render(); },
+  fig: () => { figStop = !figStop; },
+  info: v => { const x = EX[v]; modal = `<h2>${x.n}</h2><p class="mut">${x.mt}</p>${figure(v)}<p>${INFO[v]}</p><ul class="ticks">${x.cue.map(c => `<li>${c}</li>`).join('')}</ul><p class="note"><b>허리 보호</b> ${x.back}</p><button class="pri" data-a="close">닫기</button>`; render(); },
+  back: v => { chk.back = +v; render(); },
+  theme: v => { S.set.theme = v; save(); render(); },
+  size: v => { S.set.big = v === '1'; save(); render(); },
   mins: v => { chk.mins = +v; render(); }, start, close: () => { modal = null; render(); },
   walk: () => { modal = `<h2>걷기 기록</h2><form id="fWalk"><label>걸은 시간 (분)<input name="m" type="number" inputmode="numeric" min="1" max="300" value="10" required></label><button class="pri">저장</button></form><button class="link wide" data-a="close">취소</button>`; render(); },
   next: () => { keepInputs(); S.active.i++; hideRest(); save(); render(); scrollTo(0, 0); },
@@ -448,11 +464,9 @@ const ACT = {
   import: () => $('#file').click()
 };
 document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b && ACT[b.dataset.a]) ACT[b.dataset.a](b.dataset.v, b); });
-document.addEventListener('input', e => { if (e.target.id === 'back') { chk.back = +e.target.value; $('#bk').textContent = chk.back + ' / 10'; } });
 document.addEventListener('change', async e => {
   const t = e.target;
-  if (t.id === 'back') render();
-  else if (t.dataset.eq) { if (t.checked) delete S.noEq[t.dataset.eq]; else S.noEq[t.dataset.eq] = true; save(); }
+  if (t.dataset.eq) { if (t.checked) delete S.noEq[t.dataset.eq]; else S.noEq[t.dataset.eq] = true; save(); }
   else if (t.dataset.c) { chk[t.dataset.c] = t.checked; render(); }
   else if (t.id === 'i_kg' || t.id === 'i_reps') { keepInputs(); save(); }
   else if (t.id === 'file' && t.files[0]) {

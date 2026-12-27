@@ -3,24 +3,25 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#14181c">
+<meta name="theme-color" content="#f1f4f7">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="내 운동">
 <meta name="robots" content="noindex">
 <title>내 운동</title>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
 <main id="app"></main>
 <div id="rest" hidden><span>휴식</span><b id="restT" role="timer">0:00</b><button data-a="restAdd">+30초</button><button data-a="restSkip">건너뛰기</button></div>
-<nav id="nav" hidden><button data-a="tab" data-v="home">운동</button><button data-a="tab" data-v="log">기록</button><button data-a="tab" data-v="set">설정</button></nav>
+<nav id="nav" hidden><button data-a="tab" data-v="home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6M6 6v12M18 6v12M21 9v6M6 12h12"/></svg>운동</button><button data-a="tab" data-v="log"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>기록</button><button data-a="tab" data-v="set"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="3"/><circle cx="8" cy="17" r="3"/></svg>설정</button></nav>
 <div id="modal" hidden></div>
 <div id="toast" role="status"></div>
-<script src="data.js"></script>
-<script src="app.js"></script>
+<script src="data.js?v=3"></script>
+<script src="anim.js?v=3"></script>
+<script src="app.js?v=3"></script>
 </body>
 </html>
