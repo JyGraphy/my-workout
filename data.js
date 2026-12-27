@@ -12,7 +12,7 @@ const EX = {
   squat: { n: '바벨 스쿼트', m: ['quads', 'glutes', 'lowback'], mt: '허벅지 앞, 엉덩이, 코어', r: [6, 10], inc: 2.5, spine: 1, heavy: 1, eq: 'rack', alts: ['smith', 'legpress', 'goblet', 'legext', 'split'],
     cue: ['안전바를 가장 낮은 자세보다 살짝 아래에 맞춥니다', '숨을 들이마시고 배를 단단히 조입니다', '무릎을 발끝 방향으로 굽히고 발 전체로 밀어 올립니다'],
     back: '골반이 말리기 직전까지만 앉으세요. 허리 각도가 무너지면 그 세트는 끝냅니다.' },
-  deadlift: { n: '바벨 데드리프트', m: ['glutes', 'hams', 'lowback', 'traps'], mt: '엉덩이, 허벅지 뒤, 등', r: [5, 8], inc: 2.5, max: 2, spine: 1, heavy: 1, eq: 'rack', alts: ['dbrdl', 'pullthrough', 'legcurl', 'sbridge'],
+  deadlift: { n: '바벨 데드리프트', m: ['glutes', 'hams', 'lowback', 'traps'], mt: '엉덩이, 허벅지 뒤, 등', r: [5, 8], inc: 2.5, max: 3, spine: 1, heavy: 1, eq: 'rack', alts: ['dbrdl', 'pullthrough', 'legcurl', 'sbridge'],
     cue: ['바를 발 중앙 위, 정강이 가까이에 둡니다', '배를 조이고 등을 평평하게 고정한 뒤 바닥을 밀어냅니다', '바를 몸에 붙인 채 올리고, 같은 길로 내립니다'],
     back: '바닥에서 등이 둥글어지면 블록이나 랙으로 바를 높여 시작하세요. 매회 멈췄다가 자세를 다시 잡습니다.' },
   legpress: { n: '레그 프레스', m: ['quads', 'glutes'], mt: '허벅지 앞, 엉덩이', r: [10, 15], inc: 5, spine: 1, eq: 'legpress', alts: ['goblet', 'legext', 'split'],
@@ -137,10 +137,11 @@ const EX = {
 };
 
 // 위에 있을수록 우선순위가 높다. 시간이 부족하면 아래부터 빠진다.
+// s = 운동별 기본 세트 수(보통). 부위당 약 10세트가 되도록 잡았다
 const PLANS = {
-  P: { n: '가슴', f: '가슴 · 옆어깨 · 삼두', ex: ['chest', 'incline', 'pecdeck', 'lateral', 'pushdown', 'deadbug'] },
-  L: { n: '하체', f: '허벅지 · 엉덩이 · 코어', ex: ['squat', 'legcurl', 'legpress', 'legext', 'plank', 'bridge'] },
-  K: { n: '등', f: '등 · 뒷어깨 · 이두', ex: ['deadlift', 'pulldown', 'row', 'facepull', 'curl', 'birddog'] }
+  P: { n: '가슴', f: '가슴 · 옆어깨 · 삼두', ex: ['chest', 'incline', 'pecdeck', 'lateral', 'pushdown', 'deadbug'], s: [4, 4, 3, 3, 3, 3] },
+  L: { n: '하체', f: '허벅지 · 엉덩이 · 코어', ex: ['squat', 'legcurl', 'legpress', 'legext', 'plank', 'bridge'], s: [4, 4, 4, 3, 3, 3] },
+  K: { n: '등', f: '등 · 뒷어깨 · 이두', ex: ['deadlift', 'pulldown', 'row', 'cablerow', 'curl', 'facepull', 'birddog'], s: [3, 4, 4, 3, 3, 3, 3] }
 };
 const NEXT = { P: 'L', L: 'K', K: 'P' };
 // A·B·C는 이전 버전(전신 루틴)의 기록 표시용
