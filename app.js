@@ -5,16 +5,21 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;'
 const fresh = () => ({
   v: 1, ready: false,
   set: { wake: '06:45', sleep: 7, wind: 75, weekly: 3, goal: null, cleared: false, theme: 'light', big: false },
-  weights: [], sessions: [], swaps: {}, noEq: {}, pref: {}, active: null
+  weights: [], sessions: [], swaps: {}, noEq: {}, pref: {}, draft: null, active: null
 });
 
 let S = load(), tab = 'home', chk = null, modal = null, toastT;
 
+// 저장본이 깨졌으면 앱을 마지막으로 정상 실행했을 때의 복사본을 쓴다
 function load() {
-  try {
-    const d = JSON.parse(localStorage.getItem(KEY));
-    if (valid(d)) return Object.assign(fresh(), d, { set: Object.assign(fresh().set, d.set) });
-  } catch (e) { /* 저장 데이터가 없거나 깨짐 */ }
+  for (const k of [KEY, KEY + '.bak']) {
+    try {
+      const raw = localStorage.getItem(k), d = JSON.parse(raw);
+      if (!valid(d)) continue;
+      if (k === KEY) { try { localStorage.setItem(KEY + '.bak', raw); } catch (e) { /* 복사본은 없어도 된다 */ } }
+      return Object.assign(fresh(), d, { set: Object.assign(fresh().set, d.set) });
+    } catch (e) { /* 저장 데이터가 없거나 깨짐 */ }
+  }
   return fresh();
 }
 function valid(d) { return !!d && d.v === 1 && Array.isArray(d.sessions) && Array.isArray(d.weights) && !!d.set; }
@@ -140,6 +145,7 @@ function look() {
 }
 function render() {
   look();
+  if (chk) { S.draft = { at: Date.now(), chk }; save(); }
   const inWork = S.active && tab === 'work';
   $('#nav').hidden = !S.ready || inWork || !!chk;
   let h;
@@ -178,13 +184,15 @@ function vHome() {
   const rest = last && last.d === ymd() ? '오늘 운동을 마쳤습니다. 푹 쉬세요.'
     : c >= W ? '이번 주 목표를 채웠습니다. 쉬어도 좋습니다.'
     : g === 1 ? '어제 운동했으니 하루 쉬면 더 좋습니다.' : '';
-  if (S.active) return `<h1>운동이 진행 중입니다</h1><div class="card"><p class="big">${NAMES[S.active.type]}</p>
-    <button class="pri" data-a="resume">이어서 하기</button></div>`;
+  if (S.active) return `<h1>${stale(S.active) ? '끝내지 않은 운동이 있습니다' : '운동이 진행 중입니다'}</h1><div class="card"><p class="mut">${short(S.active.d)}</p><p class="big">${NAMES[S.active.type]}</p>
+    <p>완료한 세트 ${S.active.items.reduce((n, x) => n + x.sets.length, 0)}개가 저장되어 있습니다.</p>
+    <button class="pri" data-a="resume">이어서 하기</button><button class="link wide" data-a="quit">여기까지 저장하고 끝내기</button></div>`;
   const time = left === 0 ? '<b>지금은 늦었습니다.</b> 잠을 위해 오늘은 쉬세요.'
     : left < 240 ? `<b>${hm(finishBy())}까지</b> 마치세요. ${left}분 남았습니다.` : `<b>${hm(finishBy())}까지</b> 마치면 잠이 충분합니다.`;
+  const prev = S.sessions.filter(s => s.type === t).pop();
   return `<p class="mut">${new Date().toLocaleDateString('ko-KR', { month: 'long', day: 'numeric', weekday: 'long' })}</p>
   <section class="card"><p class="mut">오늘 할 부위</p><p class="big">${p.n}</p><p class="mut">${p.f}</p>${bodyMap(musc)}
-    <p class="time">${time}</p><button class="pri" data-a="check">운동 시작하기</button></section>
+    ${prev ? `<p>지난번: ${short(prev.d)} · 운동 ${prev.ex.filter(e => e.sets.length).length}개 · ${prev.min}분</p>` : ''}<p class="time">${time}</p><button class="pri" data-a="check">운동 시작하기</button></section>
   <section class="card"><div class="between"><h2>이번 주</h2><b>${c} / ${W}회</b></div>
     <div class="dots" aria-hidden="true">${Array.from({ length: Math.max(W, c) }, (_, i) => `<i class="${i < c ? 'on' : ''}"></i>`).join('')}</div>${rest ? `<p>${rest}</p>` : ''}</section>
   <section class="card"><h2>헬스장에 못 가는 날</h2><p class="mut">10분만 걸어도 좋습니다.</p><button class="wide" data-a="walk">걷기 기록하기</button></section>`;
@@ -192,9 +200,8 @@ function vHome() {
 
 /* ---------- 시작 전 체크 ---------- */
 function openCheck() {
-  const l = minutesLeft();
-  const fit = [90, 60, 45, 30].find(x => x <= l) || 30;
-  chk = { type: nextType(), mins: l >= 240 ? 60 : fit, back: 0, leg: false, red: false, tired: false };
+  const l = minutesLeft(), want = S.set.mins || 0, fit = [120, 90, 60, 45, 30].find(x => x <= l) || 30;
+  chk = { type: nextType(), mins: l >= 240 ? want || 60 : Math.min(want || 90, fit), back: 0, leg: false, red: false, tired: false };
   render(); scrollTo(0, 0);
 }
 function mode() {
@@ -234,12 +241,17 @@ function vCheck() {
 }
 
 /* ---------- 운동 진행 ---------- */
-function mkItem(i, light) { return { id: i.id, n: i.n, sets: [], pain: false, rir: null, kg: suggest(i.id, light).kg, reps: EX[i.id].r[0] }; }
+function mkItem(i, light) { return { id: i.id, n: i.n, sets: [], pain: false, rir: null, ...lastInput(i.id, light) }; }
+// 지난번 무게와 횟수를 미리 채운다. 무게가 바뀌면 횟수는 목표 하한부터 시작한다
+function lastInput(id, light) {
+  const kg = suggest(id, light).kg, h = history(id).find(e => !e.pain), [lo, hi] = EX[id].r, s = h && h.sets[0];
+  return { kg, reps: s && (s.kg === kg || EX[id].bw) ? Math.min(hi, s.reps) : lo };
+}
 function start() {
   const m = mode(); if (m === 'red' || m === 'stop') return;
   const light = m === 'light', type = chk.type, p = makePlan(type, chk.mins, light);
   S.active = { d: ymd(), t0: Date.now(), type, light, back: chk.back, warm: p.warm, cardio: p.cardio, i: -1, items: p.items.map(i => mkItem(i, light)), rest: null };
-  chk = null; save(); wake(); go('work');
+  chk = null; S.draft = null; save(); wake(); go('work');
 }
 function vWork() {
   const a = S.active, tot = a.items.length + 2, pos = a.i + 2;
@@ -249,8 +261,8 @@ function vWork() {
     <button class="pri" data-a="next">웜업 완료</button>`;
   if (a.i >= a.items.length) return `${head}<h1>${a.cardio ? `유산소 ${a.cardio}분` : '마무리'}</h1><div class="card">
     ${a.cardio ? `<ul class="ticks"><li>경사 걷기: 속도 4.5~5.5, 경사 3~8%</li>${a.light ? '' : '<li>또는 편한 속도로 달리기</li>'}<li>짧게 대화할 수 있는 정도로</li><li>손잡이에 기대지 않기</li></ul>` : '<p>2~3분 천천히 걸으며 숨을 고르세요.</p>'}</div>
-    <form id="fEnd" class="card"><label>실제로 한 유산소 (분)<input name="c" type="number" inputmode="numeric" min="0" max="300" value="${a.cardio}"></label>
-    <b>지금 허리 통증</b><div class="seg">${PAIN.map(([v, l]) => `<label><input type="radio" name="b" value="${v}" ${painLv(a.back) === painLv(v) ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>
+    <form id="fEnd" class="card"><label>실제로 한 유산소 (분)<input name="c" type="number" inputmode="numeric" min="0" max="300" value="${a.endC === undefined ? a.cardio : a.endC}"></label>
+    <b>지금 허리 통증</b><div class="seg">${PAIN.map(([v, l]) => `<label><input type="radio" name="b" value="${v}" ${painLv(a.endB === undefined ? a.back : a.endB) === painLv(v) ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>
     <button class="pri">운동 완료</button></form>`;
   const it = a.items[a.i], x = EX[it.id], u = x.sec ? '초' : '회', done = it.sets.length, sg = suggest(it.id, a.light), fin = done >= it.n;
   return `${head}<h1>${x.n}</h1><p class="mut">${x.mt}</p>${figure(it.id)}<p>${INFO[it.id]}</p>
@@ -268,10 +280,12 @@ function vWork() {
 const step = (k, l, v) => `<div><label for="i_${k}">${l}</label><input id="i_${k}" type="number" inputmode="decimal" step="any" min="0" value="${v}"><div class="stp"><button data-a="stp" data-k="${k}" data-v="-1" aria-label="${l} 줄이기">−</button><button data-a="stp" data-k="${k}" data-v="1" aria-label="${l} 늘리기">+</button></div></div>`;
 
 const cur = () => S.active && S.active.items[S.active.i];
+// 마지막으로 움직인 뒤 3시간이 지나면 끝내지 않고 나간 운동으로 본다
+const stale = a => Date.now() - (a.tl || a.t0) > 108e5;
 function finish(cardio, after) {
   const a = S.active, ex = a.items.filter(i => i.sets.length || i.pain).map(i => ({ id: i.id, sets: i.sets, pain: i.pain, rir: i.rir }));
   const any = ex.some(e => e.sets.length);
-  if (any || cardio > 0) S.sessions.push({ d: a.d, type: any ? a.type : 'W', min: Math.max(1, Math.round((Date.now() - a.t0) / 6e4)), light: a.light, back: a.back, after, cardio, ex });
+  if (any || cardio > 0) S.sessions.push({ d: a.d, type: any ? a.type : 'W', min: Math.max(1, Math.round(((stale(a) ? a.tl || a.t0 : Date.now()) - a.t0) / 6e4)), light: a.light, back: a.back, after, cardio, ex });
   S.active = null; save(); hideRest(); unwake(); go('home');
   const worse = after !== null && painLv(after) > painLv(a.back);
   if (worse) { modal = `<h2>허리 통증이 늘었습니다</h2><p>다음 운동 전에는 통증이 평소 수준으로 돌아왔는지 확인하세요. 하루가 지나도 심하거나 다리로 뻗치면 진료를 받으세요.</p><button class="pri" data-a="close">확인</button>`; render(); }
@@ -367,17 +381,17 @@ function vSet() {
     <label>평일 기상 시간<input name="wake" type="time" value="${esc(s.wake)}" required></label>
     <label>목표 수면 시간 (시간)<input name="sleep" type="number" inputmode="decimal" step="0.5" min="5" max="10" value="${s.sleep}" required></label>
     <label>운동 후 잠들기까지 (분)<input name="wind" type="number" inputmode="numeric" step="5" min="30" max="180" value="${s.wind}" required></label>
-    <p class="mut sm">귀가, 샤워, 식사 시간을 포함합니다. 현재 설정으로는 ${hm(finishBy())}까지 운동을 마쳐야 합니다.</p>
+    <p class="mut sm">귀가, 샤워, 식사 시간을 포함합니다. 현재 설정으로는 <b id="by">${hm(finishBy())}</b>까지 운동을 마쳐야 합니다.</p>
     <label>주당 목표 횟수<input name="weekly" type="number" inputmode="numeric" min="1" max="6" value="${s.weekly}" required></label>
     <label>목표 체중 (kg)<input name="goal" type="number" inputmode="decimal" step="0.1" min="30" max="300" value="${s.goal || ''}"></label>
     <label class="row"><input name="cleared" type="checkbox" ${s.cleared ? 'checked' : ''}><span>허리 통증이 심하지 않고 일상생활과 운동에 지장이 없음</span></label>
-    <button class="pri">저장</button></form>
+    <p class="mut sm">바꾸면 바로 저장됩니다.</p></form>
   ${sw.length ? `<section class="card"><b>불편해서 뺀 운동</b><p class="mut">통증이 사라진 뒤, 가벼운 무게로 다시 시도하세요.</p>${sw.map(k => `<div class="between"><span>${EX[k].n}</span><button data-a="unswap" data-v="${k}">다시 넣기</button></div>`).join('')}</section>` : ''}
   <section class="card"><b>우리 헬스장 기구</b><p class="mut">${Object.keys(S.noEq).length ? '없는 기구: ' + Object.keys(S.noEq).filter(k => EQ[k]).map(k => EQ[k]).join(', ') : '모든 기구가 있는 것으로 설정되어 있습니다.'}</p><button data-a="eq">기구 설정</button></section>
   <section class="card"><b>감량 식사 기준</b>${ref ? `<p>단백질 하루 약 <b>${Math.round(ref * 1.6 / 5) * 5}g</b> (목표 체중 × 1.6g)</p>` : ''}
     <p class="mut">늦게 운동하는 날에는 17시쯤 식사나 간식을 먹고, 운동 후에는 단백질 위주로 가볍게 드세요. 신장 질환이 있다면 단백질 양을 의사와 상의하세요.</p></section>
   <section class="card"><b>스쿼트·데드리프트 원칙</b><p class="mut">1~3회 더 할 수 있을 때 세트를 끝내고, 1회 최대 무게 측정은 하지 마세요. 허리 통증이 중간인 날에는 앱이 다른 운동으로 바꿉니다.</p></section>
-  <section class="card"><b>백업</b><p class="mut">한 달에 한 번 정도 파일로 저장해 두세요.</p><div class="two"><button data-a="export">내보내기</button><button data-a="import">불러오기</button></div>
+  <section class="card"><h2>저장된 기록</h2><p>운동 <b>${S.sessions.length}회</b> · 체중 <b>${S.weights.length}회</b></p><p class="mut">입력하는 즉시 이 기기에 자동 저장됩니다. 기기를 바꾸거나 앱을 지울 때를 대비해 한 달에 한 번 파일로 내보내세요.</p><div class="two"><button data-a="export">내보내기</button><button data-a="import">불러오기</button></div>
     <input id="file" type="file" accept=".json,application/json" hidden></section>`;
 }
 
@@ -392,26 +406,32 @@ function keepInputs() { // 화면을 다시 그리기 전에 입력값 보존
   const k = $('#i_kg'), r = $('#i_reps');
   if (k) it.kg = num(k.value); if (r) it.reps = num(r.value);
 }
+function saveSet(form) {
+  if (!form.checkValidity()) return toast('입력한 값을 확인해 주세요');
+  const f = new FormData(form);
+  Object.assign(S.set, { wake: f.get('wake'), sleep: num(f.get('sleep')), wind: num(f.get('wind')), weekly: num(f.get('weekly')), goal: num(f.get('goal')), cleared: !!f.get('cleared') });
+  save(); $('#by').textContent = hm(finishBy()); toast('저장했습니다');
+}
 const ACT = {
-  tab: v => go(v), check: openCheck, closeCheck: () => { chk = null; render(); }, resume: () => { wake(); go('work'); },
+  tab: v => go(v), check: openCheck, closeCheck: () => { chk = null; S.draft = null; save(); render(); }, resume: () => { const a = S.active; if (stale(a)) { a.t0 = Date.now() - ((a.tl || a.t0) - a.t0); a.tl = Date.now(); save(); } wake(); go('work'); },
   type: v => { chk.type = v; render(); },
   fig: () => { figStop = !figStop; },
   info: v => { const x = EX[v]; modal = `<h2>${x.n}</h2><p class="mut">${x.mt}</p>${figure(v)}<p>${INFO[v]}</p><ul class="ticks">${x.cue.map(c => `<li>${c}</li>`).join('')}</ul><p class="note"><b>허리 보호</b> ${x.back}</p><button class="pri" data-a="close">닫기</button>`; render(); },
   back: v => { chk.back = +v; render(); },
   theme: v => { S.set.theme = v; save(); render(); },
   size: v => { S.set.big = v === '1'; save(); render(); },
-  mins: v => { chk.mins = +v; render(); }, start, close: () => { modal = null; render(); },
+  mins: v => { chk.mins = S.set.mins = +v; render(); }, start, close: () => { modal = null; render(); },
   walk: () => { modal = `<h2>걷기 기록</h2><form id="fWalk"><label>걸은 시간 (분)<input name="m" type="number" inputmode="numeric" min="1" max="300" value="10" required></label><button class="pri">저장</button></form><button class="link wide" data-a="close">취소</button>`; render(); },
   next: () => { keepInputs(); S.active.i++; hideRest(); save(); render(); scrollTo(0, 0); },
   stp: (v, b) => {
     const el = $('#i_' + b.dataset.k), it = cur(), by = b.dataset.k === 'kg' ? EX[it.id].inc : EX[it.id].sec ? 5 : 1;
-    el.value = Math.max(0, Math.round(((num(el.value) || 0) + v * by) * 100) / 100); keepInputs();
+    el.value = Math.max(0, Math.round(((num(el.value) || 0) + v * by) * 100) / 100); keepInputs(); save();
   },
   done: () => {
     keepInputs(); const it = cur(), bw = EX[it.id].bw;
     if (!it.reps || it.reps <= 0) return toast('횟수를 입력하세요');
     if (!bw && it.kg === null) return toast('무게를 입력하세요');
-    it.sets.push({ kg: bw ? null : it.kg, reps: Math.round(it.reps) }); audio();
+    it.sets.push({ kg: bw ? null : it.kg, reps: Math.round(it.reps) }); S.active.tl = Date.now(); audio();
     S.active.rest = Date.now() + (EX[it.id].heavy ? 180 : EX[it.id].core ? 45 : ['legpress', 'smith', 'goblet', 'split', 'dbrdl', 'row', 'dbrow', 'cablerow', 'onerow', 'chest', 'bench', 'dbpress', 'incline', 'dbincline', 'pushup', 'pulldown', 'asstpull'].includes(it.id) ? 120 : 75) * 1000;
     save(); render(); tick();
   },
@@ -464,11 +484,18 @@ const ACT = {
   import: () => $('#file').click()
 };
 document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b && ACT[b.dataset.a]) ACT[b.dataset.a](b.dataset.v, b); });
+function keepEnd(form) { const f = new FormData(form); S.active.endC = num(f.get('c')) || 0; S.active.endB = num(f.get('b')); save(); }
+document.addEventListener('input', e => {
+  const t = e.target;
+  if (t.id === 'i_kg' || t.id === 'i_reps') { keepInputs(); save(); }
+  else if (t.form && t.form.id === 'fEnd') keepEnd(t.form);
+});
 document.addEventListener('change', async e => {
   const t = e.target;
   if (t.dataset.eq) { if (t.checked) delete S.noEq[t.dataset.eq]; else S.noEq[t.dataset.eq] = true; save(); }
   else if (t.dataset.c) { chk[t.dataset.c] = t.checked; render(); }
-  else if (t.id === 'i_kg' || t.id === 'i_reps') { keepInputs(); save(); }
+  else if (t.form && t.form.id === 'fSet') saveSet(t.form);
+  else if (t.form && t.form.id === 'fEnd') keepEnd(t.form);
   else if (t.id === 'file' && t.files[0]) {
     try { const d = JSON.parse(await t.files[0].text()); if (!valid(d)) throw 0; localStorage.setItem(KEY, JSON.stringify(d)); S = load(); save(); go('home'); toast('기록을 불러왔습니다'); }
     catch (x) { toast('올바른 백업 파일이 아닙니다'); }
@@ -478,7 +505,7 @@ document.addEventListener('submit', e => {
   e.preventDefault(); const f = new FormData(e.target), id = e.target.id;
   if (id === 'fWelcome') { setWeight(num(f.get('kg'))); Object.assign(S.set, { goal: num(f.get('goal')), wake: f.get('wake'), cleared: !!f.get('cleared') }); S.ready = true; save(); go('home'); }
   if (id === 'fKg') { setWeight(num(f.get('kg'))); save(); render(); toast('체중을 저장했습니다'); }
-  if (id === 'fSet') { Object.assign(S.set, { wake: f.get('wake'), sleep: num(f.get('sleep')), wind: num(f.get('wind')), weekly: num(f.get('weekly')), goal: num(f.get('goal')), cleared: !!f.get('cleared') }); save(); render(); toast('저장했습니다'); }
+  if (id === 'fSet') saveSet(e.target);
   if (id === 'fEnd') finish(num(f.get('c')) || 0, num(f.get('b')));
   if (id === 'fWalk') { S.sessions.push({ d: ymd(), type: 'W', min: num(f.get('m')), cardio: num(f.get('m')), light: false, back: 0, after: null, ex: [] }); modal = null; save(); render(); toast('걷기를 기록했습니다'); }
 });
@@ -490,7 +517,8 @@ function chartTip(e) {
   const c = $('#wx'); c.setAttribute('x1', X(n)); c.setAttribute('x2', X(n)); c.setAttribute('visibility', 'visible'); $('#wt').textContent = `${short(n.d)}: ${n.kg}kg`;
 }
 
-if (S.active) tab = 'work';
+if (S.active) tab = stale(S.active) ? 'home' : 'work';
+else if (S.draft && Date.now() - S.draft.at < 72e5 && PLANS[S.draft.chk.type]) chk = S.draft.chk; // 2시간 안이면 확인 화면도 이어서
 render();
 if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('sw.js').catch(() => {});
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
